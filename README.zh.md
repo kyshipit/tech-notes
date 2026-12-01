@@ -6,9 +6,10 @@
 <p>
   <a href="#ai">AI</a> ·
   <a href="#量化部署">量化部署</a> ·
-  <a href="#ros2">ROS2</a> ·
+  <a href="#Ros2">ROS2</a> ·
   <a href="#嵌入式">嵌入式</a> ·
   <a href="#IoT">IoT</a> ·
+  <a href="#硬件">硬件</a> ·
   <a href="#工具">工具</a> ·
   <a href="#编程">编程</a> ·
   <a href="#个人仓">个人仓</a>
@@ -34,8 +35,8 @@
 - [MeloTTS RKNN 部署踩坑：解决 INT8 量化与动态维度等核心问题](deploy/melotts-rknn量化部署踩坑记录.md)
 
 
-<a id="ros2"></a>
-## ROS2
+<a id="Ros2"></a>
+## ROS2R
 > ROS2 | WSL2 | 跨机通信 | Fast-DDS
 
 - [ROS2 机器人仿真与导航：涵盖建模、仿真与导航算法的完整实践](ros/ROS2机器人仿真与导航完整工程实践.md)
@@ -63,6 +64,15 @@
 - [NFC 技术与汽车钥匙：技术原理、硬件架构与诊断协议解析](iot/NFC技术原理与汽车钥匙应用.md)
 
 
+<a id="硬件"></a>
+## 硬件
+> 电路设计 | PCB | 测试仪器 | 硬件调试
+
+- [示波器实战自查手册：从接探头到读懂波形](hardware/示波器自检手册.md)
+- [逻辑分析仪实战自查手册：从阈值设置到协议帧解码](hardware/逻辑分析仪自检手册.md)
+- [CAN 分析仪实战自查手册：从物理层到错误帧定位](hardware/Can分析仪自检手册.md)
+
+
 <a id="工具"></a>
 ## 工具
 > 调试工具 | 反汇编 | 逆向分析 | 脚本
@@ -71,8 +81,7 @@
 - [GDB 动态调试：命令速查、断点设置与内存检查](tools/GDB动态调试指南.md)
 - [Git 常用操作：分支管理、冲突解决与安全实践](tools/Git常用操作与安全实践.md)
 - [configure-rootfs.sh：RK3588 Ubuntu Rootfs 构建与打包脚本](tools/configure-rootfs.sh)
-- [configure-bashrc：Bash 环境与智能 PATH 管理配置](tools/configure-bashrc)
-- [configure-vimrc：极简无插件 Vim 配置（支持 WSL 剪贴板）](tools/configure-vimrc)
+
 
 <a id="编程"></a>
 ## 编程
