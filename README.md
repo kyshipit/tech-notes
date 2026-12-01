@@ -9,6 +9,7 @@
   <a href="#ros2">ROS2</a> ·
   <a href="#embedded">Embedded</a> ·
   <a href="#iot">IoT</a> ·
+  <a href="#hardware">Hardware</a> ·
   <a href="#tools">Tools</a> ·
   <a href="#language">Language</a> ·
   <a href="#repos">Repos</a>
@@ -19,9 +20,7 @@
 
 
 <a id="ai"></a>
-
 ## AI
-
 > AI End-to-End | Knowledge System | Agent Architecture
 
 - [AI Knowledge System Construction: From Mathematics to Industrial-grade Agents](en/ai/AI-Knowledge-System-Construction.md)
@@ -29,9 +28,7 @@
 
 
 <a id="quantization"></a>
-
 ## Quantization
-
 > Model Conversion | Quantization Deployment | RKNN | ONNX | NPU Inference
 
 - [RKNPU Quantization Manual: Compiler Internals from ONNX to NPU Instructions](en/deploy/RKNPU-Model-Quantization-Deployment-Principles.md)
@@ -39,9 +36,7 @@
 
 
 <a id="ros2"></a>
-
 ## ROS2
-
 > ROS2 | WSL2 | Cross-machine communication | Fast-DDS
 
 - [ROS2 Robot Simulation & Navigation: Complete Engineering Practice](en/ros/ROS2-Robot-Simulation-and-Navigation-Engineering-Practice.md)
@@ -51,9 +46,7 @@
 
 
 <a id="embedded"></a>
-
 ## Embedded
-
 > Cross-compilation | Rootfs build | QEMU chroot | Driver porting | Troubleshooting
 
 - [QEMU Rootfs Build: Fixing systemd v254 + OFD Lock Incompatibilities](en/embed/QEMU-Rootfs-Build-Systemd-Lock-Fix.md)
@@ -63,9 +56,7 @@
 
 
 <a id="iot"></a>
-
 ## IoT
-
 > CAN | Bluetooth | NFC | Other Peripheral Interfaces
 
 - [CAN UDS Diagnostics: Protocol Stack, ISO Standards, and Message Parsing](en/iot/CAN-UDS-Automotive-Diagnostic-Technical-Guide.md)
@@ -73,10 +64,16 @@
 - [NFC Technology & Car Keys: Principles, Hardware Architecture & ISO 15765-2](en/iot/NFC-Technology-and-Car-Key-Applications.md)
 
 
+<a id="hardware"></a>
+## Hardware
+> Circuit Design | PCB | Test Equipment | Hardware Debug
+
+- [Oscilloscope Self-Check Handbook: From Probe Connection to Reading Waveforms](en/hardware/oscilloscope-self-check-handbook.md)
+- [Logic Analyzer Self-Check Handbook: From Threshold Setup to Protocol Frame Decoding](en/hardware/logic-analyzer-self-check-handbook.md)
+- [CAN Analyzer Self-Check Handbook: From Physical Layer to Error Frame Localization](en/hardware/can-analyzer-self-check-handbook.md)
+
 <a id="tools"></a>
-
 ## Tools
-
 > Debugging Tools | Reverse Engineering | Build Scripts | Environment configuration
 
 - [ELF Static Reverse Engineering: File Structure & Analysis Workflow](en/tools/ELF-Static-Reverse-Engineering-Analysis.md)
@@ -88,9 +85,7 @@
 
 
 <a id="language"></a>
-
 ## Language
-
 > Programming language | Memory Model | Concurrency | Compile
 
 - [Referencing External Types in C Header Files: Complete Decisions for typedef, struct and include](en/language/C-Header-Struct-External-Type-Reference.md)
@@ -99,9 +94,7 @@
 
 
 <a id="repos"></a>
-
 ## Repos
-
 > Open source project links
 
 - [eai-rk3588: Edge Inference Platform with Multi-threaded Pipeline](https://github.com/kyshipit/eai-rk3588)
