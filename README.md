@@ -71,6 +71,8 @@
 - [Oscilloscope Self-Check Handbook: From Probe Connection to Reading Waveforms](en/hardware/oscilloscope-self-check-handbook.md)
 - [Logic Analyzer Self-Check Handbook: From Threshold Setup to Protocol Frame Decoding](en/hardware/logic-analyzer-self-check-handbook.md)
 - [CAN Analyzer Self-Check Handbook: From Physical Layer to Error Frame Localization](en/hardware/can-analyzer-self-check-handbook.md)
+- [Multimeter Self-Check Handbook: From Preventing Meter Damage to In-Circuit Measurement Pitfalls](en/hardware/multimeter-self-check-handbook.md)
+
 
 <a id="tools"></a>
 ## Tools
