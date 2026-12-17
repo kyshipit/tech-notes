@@ -98,8 +98,8 @@
 
 - [eai-rk3588: Edge Inference Platform with Multi-threaded Pipeline](https://github.com/kyshipit/eai-rk3588)
 - [MeloTTS: ONNX Export & RKNN Deployment on RK3588](https://github.com/kyshipit/MeloTTS)
-- [mbot-sim: ROS 2 Jazzy simulation navigation verification (archived)](https://github.com/kyshipit/mbot-sim)
-- [gh-painter: GitHub heatmap visualizer and script generator](https://github.com/kyshipit/gh-painter)
+- [mbot-sim: ROS2 Jazzy simulation navigation verification (archived)](https://github.com/kyshipit/mbot-sim)
+- [tabby-ros2: ROS2 Ackermann robot hardware integration and SLAM/Nav2 adaptation](https://github.com/kyshipit/tabby-ros2)
 
 <p align="right">(<a href="#technical-notes">Back to top</a>)</p>
 
