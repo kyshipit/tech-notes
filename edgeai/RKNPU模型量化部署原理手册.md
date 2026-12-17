@@ -1,4 +1,4 @@
-**简体中文** | [English](../en/deploy/RKNPU-Model-Quantization-Deployment-Principles.md)
+**简体中文** | [English](../en/edgeai/RKNPU-Model-Quantization-Deployment-Principles.md)
 
 # RK3588 模型量化部署原理手册
 
@@ -33,7 +33,7 @@ PC 端 RKNN-Toolkit2 的版本**必须等于**板端 `librknnrt.so` 的版本。
 
 根本原因不在软件层面，而在硬件层面。`.rknn` 文件中包含的 NPU 机器指令格式（指令编码、操作数布局、立即数格式）由编译器版本决定。不同编译器版本生成的指令流格式可能不同。板端 Runtime 加载模型时校验文件头中的版本哈希，不匹配时直接返回 `RKNN_ERR_MODEL_INVALID`。
 
-这是 NPU 硬件的安全机制，不是软件建议。
+这是运行时（`librknnrt.so`）加载模型时执行的版本检查，不是软件层面的"建议"。
 
 ### 1.3 环境问题排查路径
 
@@ -53,13 +53,9 @@ PC 端 RKNN-Toolkit2 的版本**必须等于**板端 `librknnrt.so` 的版本。
 
 `rknn.build(do_quantization=True)` 执行时，编译器内部按顺序做两件事：
 
-text
-
-```
+```text
 ONNX 图 → 图优化（改变图结构）→ 量化（在改变后的图上做数值压缩）→ RKNN 模型
 ```
-
-
 
 **图优化**改变图结构——节点变少、算子融合。**量化**在改变后的图上做数值压缩——FP32 权重和激活值转为 INT8。
 
@@ -75,8 +71,6 @@ ONNX 图 → 图优化（改变图结构）→ 量化（在改变后的图上做
 - **冗余消除**：删除推理时无效的节点——Dropout、Identity、连续两次互相抵消的 Transpose、孤立节点等
 - **算子融合**：将连续执行的多个算子合并为单个优化操作——Conv+BN 合并为单个 Conv（BN 参数吸收进 Conv 的权重和偏置）、MatMul+Add 合并为 Fused MatMul（偏置合并进权重矩阵）
 
-图优化器完成 **15 种优化策略**。
-
 **融合触发条件**：前一个算子的输出只流向一个后继算子（无分支）。由模型结构决定，不是版本决定。
 
 #### 2.2.2 参数配置：optimization_level
@@ -85,20 +79,15 @@ ONNX 图 → 图优化（改变图结构）→ 量化（在改变后的图上做
 
 | 取值      | 含义                       |
 | :-------- | :------------------------- |
-| 0         | 关闭所有优化               |
-| 1         | 关闭部分可能影响精度的优化 |
-| 2         | 关闭部分可能影响精度的优化 |
-| 3（默认） | 打开所有优化选项           |
+| 1         | 关闭会改变算子本身的优化（最保守） |
+| 2         | 额外关闭部分可能影响精度的优化     |
+| 3（默认） | 打开所有优化选项                   |
 
 **配置方法：**
 
-python
-
-```
+```python
 rknn.config(optimization_level=3)  # 默认值，一般不需要改
 ```
-
-
 
 精度异常时可降级到 2 或 1 排查是否某个优化策略导致了精度问题。
 
@@ -110,8 +99,8 @@ rknn.config(optimization_level=3)  # 默认值，一般不需要改
 
 量化的两个核心收益：
 
-1. **模型变小**：权重从 32 位浮点变为 8 位整数，**体积减少 75%**
-2. **速度变快**：整数运算吞吐量高于浮点运算，**推理速度提升 4~8 倍**
+1. **模型变小**：权重从 32 位浮点变为 8 位整数，**体积约减少 75%**
+2. **速度变快**：整数运算吞吐量高于浮点运算，提速幅度取决于算子构成和平台（TTS 等生成式模型可能几乎无提速，见 MeloTTS 踩坑记录）
 
 代价是精度损失。
 
@@ -121,27 +110,19 @@ rknn.config(optimization_level=3)  # 默认值，一般不需要改
 
 **量化公式**（FP32 → INT8）：
 
-text
-
-```
+```text
 Q = round(R / S) + Z
 ```
-
-
 
 其中 `R` 是原始浮点值，`S` 是缩放因子（Scale），`Z` 是零点（Zero Point）。
 
 **反量化公式**（INT8 → FP32）：
 
-text
-
-```
+```text
 R_hat = (Q - Z) × S
 ```
 
-
-
-INT8 有效范围为 [-127, 127]（对称量化）或 [0, 255]（非对称量化）。关键在于 `S` 和 `Z` 的计算策略——三种量化算法的核心差异正在于此。
+INT8 有符号范围为 [-128, 127]。对称量化一般用 [-127, 127]，非对称量化用满 [-128, 127]。关键在于 `S` 和 `Z` 的计算策略——不同校准算法的差异正在于此。
 
 **对称量化 vs 非对称量化**：
 
@@ -150,37 +131,28 @@ INT8 有效范围为 [-127, 127]（对称量化）或 [0, 255]（非对称量化
 | 对称量化   | Z = 0      | 实现简单，但对非对称分布的数据精度较差 |
 | 非对称量化 | Z ≠ 0      | 能更充分利用整数表示范围，精度更高     |
 
-RKNN 默认使用**非对称量化**。
+RKNN 默认使用**非对称 INT8 量化**（`w8a8`）。
 
-#### 2.3.3 三种校准算法：quantized_algorithm
+#### 2.3.3 两种校准算法：quantized_algorithm
 
-RKNN-Toolkit2 提供三种量化校准算法，通过 `quantized_algorithm` 参数指定：
+RKNN-Toolkit2 提供两种量化校准算法，通过 `quantized_algorithm` 参数指定（**注意没有 `kl` 选项**，很多旧笔记里写的 `kl` 在 Toolkit2 中不存在）：
 
-| 算法             | 原理                                     | 速度             | 推荐数据量 | 适用场景               |
-| :--------------- | :--------------------------------------- | :--------------- | :--------- | :--------------------- |
-| `normal`（默认） | 从模型 feature 中取 min/max 确定量化范围 | 最快             | 20-100张   | 快速验证流程           |
-| `kl`             | 最小化原始浮点分布与量化后分布的 KL 散度 | 中等             | 20-100张   | 默认推荐，信息损失最小 |
-| `mmse`           | 最小化量化前后均方误差（MSE Loss）       | 最慢（暴力迭代） | 20-50张    | normal/kl 不够时       |
-
-**速度对比**：normal 最快 → kl 中等 → mmse 最慢（mmse 需要对量化参数进行多次调整，速度会慢很多）。
-
-**精度对比**：在混合量化场景下，kl 和 mmse 精度最好，normal 略差。
+| 算法             | 原理                                             | 速度             | 推荐数据量 | 适用场景           |
+| :--------------- | :----------------------------------------------- | :--------------- | :--------- | :----------------- |
+| `normal`（默认） | 直接从校准数据统计中取 min/max 确定量化范围      | 最快             | 20-100张   | 快速验证流程       |
+| `mmse`           | 以 min/max 为起点，迭代搜索最小化量化均方误差    | 慢（需多次迭代） | 20-50张    | normal 精度不够时  |
 
 **配置方法：**
 
-python
-
+```python
+rknn.config(quantized_algorithm='mmse')  # normal / mmse
 ```
-rknn.config(quantized_algorithm='kl')  # normal / mmse / kl
-```
-
-
 
 **选型决策**：
 
 1. 先用 `normal` 快速验证流程是否跑通
-2. 精度不够换 `kl`（feature 分布不均匀时改善明显）
-3. 仍不够换 `mmse`（暴力迭代，精度最高但最慢）
+2. 精度不够换 `mmse`（逐层迭代搜索最优范围，速度明显变慢）
+3. 仍不够再考虑混合量化（见 2.3.14）
 
 #### 2.3.4 量化粒度：quantized_method
 
@@ -195,42 +167,36 @@ rknn.config(quantized_algorithm='kl')  # normal / mmse / kl
 
 **配置方法：**
 
-python
-
-```
+```python
 rknn.config(quantized_method='channel')  # layer / channel，默认 channel
 ```
-
-
 
 通常情况下 channel 比 layer 精度更高，保持默认即可。
 
 #### 2.3.5 量化数据类型：quantized_dtype
 
-`quantized_dtype` 指定量化精度：
+`quantized_dtype` 指定量化精度（RKNN-Toolkit2 取值）：
 
-| 取值                             | 说明                            |
-| :------------------------------- | :------------------------------ |
-| `asymmetric_quantized-8`（默认） | 非对称 INT8 量化，最常用        |
-| `dynamic_fixed_point-8`          | 动态定点 INT8                   |
-| `dynamic_fixed_point-16`         | 动态定点 INT16                  |
-| `w8a8`                           | 权重和激活均为 8bit 非对称量化  |
-| `w4a16`                          | 4bit 权重 + 16bit 激活          |
-| `float16`                        | FP16 量化，无量化损失但体积翻倍 |
+| 取值                    | 说明                                                |
+| :---------------------- | :-------------------------------------------------- |
+| `w8a8`（默认）          | 权重和激活均为 8bit 非对称量化（INT8）              |
+| `w8a8_unquantized`      | 权重 8bit，激活不量化（保持 FP16）                  |
+| `w16a16i`               | 权重和激活均为 16bit 定点，精度更高、体积更大       |
+| `w16a16i_dfp`           | 权重和激活均为 16bit 动态定点                       |
+| `w4a16`                 | 4bit 权重 + 16bit 激活，仅部分平台支持（如 RK3576） |
+| `float16`               | 全 FP16 模型，不量化                                |
 
-**`w8a8` 在 RK3588 上的行为**：对于 RK3588，`quantized_dtype='w8a8'` 表示权重和激活值都采用 8bit 非对称量化，实际采取的是 INT8 数据类型。
+> 网上常见的 `asymmetric_quantized-8`、`dynamic_fixed_point-8/16` 等取值属于 **RKNN-Toolkit1**（RK3399Pro 时代），在 RK3588 + RKNN-Toolkit2 上不要照抄。
 
-**`w4a16` 的平台限制**：`w4a16` 目前主要在 RK3576 平台支持。
+**`w8a8` 在 RK3588 上的行为**：权重和激活值都采用 8bit 非对称量化，实际为 INT8 数据类型。
+
+**`w4a16` 的平台限制**：`w4a16` 目前主要在 RK3576 平台支持，RK3588 请使用 `w8a8`。
 
 **配置方法：**
 
-python
-
+```python
+rknn.config(quantized_dtype='w8a8')
 ```
-rknn.config(quantized_dtype='asymmetric_quantized-8')
-```
-
-
 
 #### 2.3.6 混合量化等级：quantized_hybrid_level
 
@@ -245,13 +211,9 @@ rknn.config(quantized_dtype='asymmetric_quantized-8')
 
 **配置方法：**
 
-python
-
-```
+```python
 rknn.config(quantized_hybrid_level=2)
 ```
-
-
 
 通常不需要配置，默认即可。当全 INT8 精度不足时可尝试调高此值。
 
@@ -268,18 +230,14 @@ RKNN 支持单独配置权重和激活的量化方式，覆盖 `quantized_dtype`
 
 **配置方法：**
 
-python
-
-```
+```python
 rknn.config(
-    quantized_weight_dtype='asymmetric_quantized-8',
-    quantized_activation_dtype='float16',  # 激活保留高精度
+    quantized_weight_dtype='w8a8',         # 取值同 quantized_dtype
+    quantized_activation_dtype='w16a16i',  # 激活保留高精度
     quantized_weight_algorithm='mmse',     # 权重用高精度算法
-    quantized_activation_algorithm='kl'    # 激活用默认算法
+    quantized_activation_algorithm='normal'
 )
 ```
-
-
 
 通常不需要单独配置，当全局配置无法满足特定需求时使用。
 
@@ -289,13 +247,9 @@ rknn.config(
 
 **配置方法：**
 
-python
-
-```
+```python
 rknn.config(disable_quantize_layer=['output_layer', 'softmax'])
 ```
-
-
 
 不推荐作为常规手段——推荐用混合量化的 `.cfg` 文件方式（见 2.3.14），因为 `.cfg` 方式可以更精细地控制每层的量化类型（如指定为 `float16`），而 `disable_quantize_layer` 只能粗暴地跳过。
 
@@ -305,17 +259,13 @@ rknn.config(disable_quantize_layer=['output_layer', 'softmax'])
 
 **组织方式**：`calibration_dataset.txt`，每行一个样本路径：
 
-text
-
-```
+```text
 ./images/001.jpg
 ./images/002.jpg
 ./images/003.jpg
 ```
 
-
-
-**推荐数量**：100-500 张。kl 算法推荐 20-100 张。
+**推荐数量**：100-500 张；`mmse` 校准较慢，20-50 张即可。
 
 **关键原则**：**绝对不要使用测试集作为量化数据集**——这会导致数据泄露，使量化后的指标虚高。
 
@@ -323,27 +273,19 @@ text
 
 **配置方法：**
 
-python
-
-```
+```python
 rknn.build(dataset='./calibration_dataset.txt')
 ```
 
-
-
 #### 2.3.10 推理批次大小：rknn_batch_size
 
-`rknn_batch_size` 指定推理时的批次大小：
+`rknn_batch_size` 指定推理时的批次大小（是 `rknn.config()` 的参数，不是 `build()`）：
 
 **配置方法：**
 
-python
-
+```python
+rknn.config(rknn_batch_size=4)
 ```
-rknn.build(rknn_batch_size=4)
-```
-
-
 
 **注意**：
 
@@ -354,13 +296,9 @@ rknn.build(rknn_batch_size=4)
 
 `mean_values` 和 `std_values` 的本质是输入数据的线性变换：
 
-text
-
-```
+```text
 x_out = (x_in - mean) / std
 ```
-
-
 
 **为什么嵌入计算图？** 这个变换作用于输入张量，是数据流的起点。嵌入后，输入数据通过 DMA 直接进入 NPU，在加载到 SRAM 的同时完成变换，无需 CPU 额外遍历内存。
 
@@ -376,9 +314,7 @@ x_out = (x_in - mean) / std
 
 **通道顺序**：ONNX 导出时通常是 RGB，Caffe 模型通常是 BGR。可用 `quant_img_RGB2BGR` 或 `reorder_channel` 控制。
 
-python
-
-```
+```python
 rknn.config(
     mean_values=[[123.675, 116.28, 103.53]],
     std_values=[[58.395, 57.12, 57.375]],
@@ -387,45 +323,33 @@ rknn.config(
 )
 ```
 
-
-
 **关键约束**：填了 mean/std，板端推理代码**禁止**再做归一化。不填 mean/std，板端代码**必须**手动执行归一化。二选一。
 
-**重复归一化导致 nan 的原因**：两次缩放后数值超出 INT8 表示范围（-128~127），触发饱和截断，后续计算全部溢出。
+**重复归一化导致输出异常的原因**：归一化是模型输入端的浮点变换，做两遍后输入分布偏离训练/校准时的统计范围，下游激活值对不上量化 scale，输出会发散或错乱。具体表现视模型而定，不一定每次都得到 nan。
 
 #### 2.3.12 预编译：pre_compile
 
 `pre_compile` 在模型转换时提前完成部分编译工作，加速板端模型加载。
 
-**配置方法**：固定输入形状时开启
+**配置方法**：固定输入形状时开启（`rknn.config()` 参数）
 
-python
-
+```python
+rknn.config(pre_compile=True)
 ```
-rknn.build(pre_compile=True)
-```
-
-
 
 **注意**：开启 `pre_compile` 要求输入形状固定，动态形状时无法使用。
 
-#### 2.3.13 单核模式：single_core_mode
+#### 2.3.13 单核模式：core_mask
 
-强制使用单核 NPU。
+限制推理只使用部分 NPU 核心。这个参数在 `rknn.init_runtime()` 里，**不在 `rknn.config()` 里**：
 
-**配置方法**：
-
-python
-
-```
-rknn.config(single_core_mode=True)
+```python
+rknn.init_runtime(core_mask=RKNN.NPU_CORE_0)  # 只用 NPU0；默认多核共享
 ```
 
+通常不需要配置，默认使用多核。遇到多核调度异常或需要并行跑多个模型时可尝试指定。
 
-
-通常不需要配置，默认使用多核。当遇到多核调度异常时可尝试开启。
-
-#### 2.3.14 混合量化（精度不够时的补救手段）
+### 2.3.14 混合量化（精度不够时的补救手段）
 
 当全 INT8 量化精度不足时，混合量化允许对精度敏感的层保留 FP16 精度。
 
@@ -435,16 +359,12 @@ rknn.config(single_core_mode=True)
 
 调用 `hybrid_quantization_step1` 接口，生成 `.quantization.cfg` 配置文件：
 
-python
-
-```
+```python
 rknn.hybrid_quantization_step1(
     dataset='./calibration_dataset.txt',
     model_quantization_cfg='./model.quantization.cfg'
 )
 ```
-
-
 
 生成的配置文件格式为 YAML。
 
@@ -452,9 +372,7 @@ rknn.hybrid_quantization_step1(
 
 在配置文件中修改 `customized_quantize_layers`：
 
-yaml
-
-```
+```yaml
 # model.quantization.cfg
 customized_quantize_layers:
   Conv_266: float16
@@ -462,15 +380,11 @@ customized_quantize_layers:
   output_layer: float16
 ```
 
-
-
 格式为 `<层名>: <量化类型>`。工具链会在配置文件中标记出精度损失较大的层。
 
 **Step 3：使用修改后的配置重新转换**
 
-python
-
-```
+```python
 rknn.build(
     do_quantization=True,
     dataset='./calibration_dataset.txt',
@@ -478,23 +392,7 @@ rknn.build(
 )
 ```
 
-
-
-**自动建议：proposal=True**
-
-RKNN-Toolkit 2.0 支持通过 `proposal=True` 参数自动生成混合量化配置建议：
-
-python
-
-```
-rknn.build(
-    do_quantization=True,
-    dataset='./calibration_dataset.txt',
-    proposal=True   # 工具自动分析每层量化误差，输出建议
-)
-```
-
-
+> 注意：`rknn.build()` **没有** `proposal=True` 参数。混合量化配置只能通过 `hybrid_quantization_step1` 生成 `.cfg`、编辑后再用 `hybrid_quantization_step2`（或再次 `build(model_quantization_cfg=...)`）完成，即上面的三步流程。
 
 **RK3588 限制**：RK3588 混合量化只支持 **float16**。
 
@@ -519,25 +417,20 @@ rknn.build(
 
 **配置方法**：
 
-python
-
-```
-# build 时开启精度分析
+```python
+# 转换时照常 build（accuracy_analysis 不是 build 的参数）
 rknn.build(
     do_quantization=True,
     dataset='./calibration_dataset.txt',
-    accuracy_analysis=True
 )
 
-# 执行精度分析（需连接板端或使用仿真器）
+# 再单独调用 accuracy_analysis 方法
 rknn.accuracy_analysis(
     inputs=['./test_image.jpg'],
     output_dir='./analysis',
-    target='rk3588'  # 连接板端时添加
+    # target='192.168.1.1:5555',  # 连接板端时填设备地址；不填则用 PC 模拟器
 )
 ```
-
-
 
 **前置条件**：
 
@@ -560,9 +453,7 @@ rknn.accuracy_analysis(
 
 #### 2.3.16 完整转换代码示例
 
-python
-
-```
+```python
 from rknn.api import RKNN
 
 rknn = RKNN()
@@ -581,13 +472,14 @@ rknn.config(
     quant_img_RGB2BGR=False,  # 需要 BGR 时改为 True
     
     # 量化核心参数
-    quantized_algorithm='kl',                    # normal / mmse / kl
+    quantized_algorithm='normal',                # normal / mmse
     quantized_method='channel',                  # layer / channel
-    quantized_dtype='asymmetric_quantized-8',    # 量化数据类型
+    quantized_dtype='w8a8',                      # 量化数据类型
     
     # 可选高级参数
     # quantized_hybrid_level=0,                  # 混合量化等级
-    # single_core_mode=False,                    # 单核模式
+    # rknn_batch_size=1,                         # 推理批次大小
+    # pre_compile=True,                          # 固定输入形状时开启预编译
 )
 
 # 加载 ONNX 模型
@@ -597,17 +489,12 @@ rknn.load_onnx(model='./model.onnx')
 rknn.build(
     do_quantization=True,
     dataset='./calibration_dataset.txt',
-    rknn_batch_size=1,
-    pre_compile=False,
-    accuracy_analysis=False,   # 需要诊断时改为 True
-    # proposal=True,           # 需要自动混合量化建议时开启
+    # model_quantization_cfg='./model.quantization.cfg',  # 混合量化时使用
 )
 
 # 导出 RKNN 模型
 rknn.export_rknn('./model.rknn')
 ```
-
-
 
 #### 2.3.17 参数速查总表
 
@@ -616,21 +503,22 @@ rknn.export_rknn('./model.rknn')
 | 参数                             | 可选值                                                       | 默认值                 | 说明             |
 | :------------------------------- | :----------------------------------------------------------- | :--------------------- | :--------------- |
 | `target_platform`                | rk3588/rk3566/rk3576 等                                      | **必填**               | 目标 NPU 型号    |
-| `optimization_level`             | 0/1/2/3                                                      | 3                      | 图优化等级       |
+| `optimization_level`             | 1/2/3                                                        | 3                      | 图优化等级       |
 | `mean_values`                    | 列表                                                         | None                   | 各通道均值       |
 | `std_values`                     | 列表                                                         | None                   | 各通道标准差     |
 | `quant_img_RGB2BGR`              | True/False                                                   | False                  | RGB→BGR 通道转换 |
 | `reorder_channel`                | '0 1 2' 等                                                   | None                   | 手动通道重排     |
-| `quantized_dtype`                | asymmetric_quantized-8 / dynamic_fixed_point-8 / dynamic_fixed_point-16 / w8a8 / w4a16 / float16 | asymmetric_quantized-8 | 量化数据类型     |
-| `quantized_algorithm`            | normal / mmse / kl                                           | normal                 | 量化校准算法     |
+| `quantized_dtype`                | w8a8 / w8a8_unquantized / w16a16i / w16a16i_dfp / w4a16 / float16 | w8a8                | 量化数据类型     |
+| `quantized_algorithm`            | normal / mmse                                                | normal                 | 量化校准算法     |
 | `quantized_method`               | layer / channel                                              | channel                | 量化粒度         |
 | `quantized_hybrid_level`         | 0/1/2/3                                                      | None                   | 混合量化等级     |
 | `quantized_weight_dtype`         | 同 quantized_dtype                                           | None                   | 权重量化类型     |
 | `quantized_activation_dtype`     | 同 quantized_dtype                                           | None                   | 激活量化类型     |
-| `quantized_weight_algorithm`     | normal/mmse/kl                                               | None                   | 权重量化算法     |
-| `quantized_activation_algorithm` | normal/mmse/kl                                               | None                   | 激活量化算法     |
+| `quantized_weight_algorithm`     | normal / mmse                                                | None                   | 权重量化算法     |
+| `quantized_activation_algorithm` | normal / mmse                                                | None                   | 激活量化算法     |
 | `disable_quantize_layer`         | 层名列表                                                     | []                     | 跳过指定层量化   |
-| `single_core_mode`               | True/False                                                   | False                  | 单核 NPU 模式    |
+| `rknn_batch_size`                | 整数                                                         | 1                      | 推理批次大小     |
+| `pre_compile`                    | True/False                                                   | False                  | 预编译加速加载   |
 
 **`rknn.build()` 参数**
 
@@ -638,10 +526,7 @@ rknn.export_rknn('./model.rknn')
 | :------------------ | :------------ | :----- | :--------------- |
 | `do_quantization`   | True/False    | False  | 是否启用量化     |
 | `dataset`           | 文件路径/列表 | None   | 校准数据集       |
-| `rknn_batch_size`   | 整数          | 1      | 推理批次大小     |
-| `pre_compile`       | True/False    | False  | 预编译加速加载   |
-| `proposal`          | True/False    | False  | 自动混合量化建议 |
-| `accuracy_analysis` | True/False    | False  | 逐层精度分析     |
+| `model_quantization_cfg` | 文件路径 | None | 混合量化配置（见 2.3.14） |
 
 ## 第三部分：子图提取与 NNBG
 
@@ -685,21 +570,14 @@ Runtime 的职责是：
 
 ### 4.2 版本校验机制
 
-`.rknn` 文件头包含编译器的版本哈希。Runtime 加载模型时执行两步校验：
+见 1.2：Runtime 加载 `.rknn` 时检查文件头中的编译器版本信息，与自身版本不匹配则返回 `RKNN_ERR_MODEL_INVALID`。原因是不同版本编译出的 NPU 指令编码可能不同，旧 Runtime 无法正确解析。
 
-1. 读取文件头的版本哈希字段
-2. 与 Runtime 自身的版本哈希比对
-3. 不匹配 → 返回 `RKNN_ERR_MODEL_INVALID`
+### 4.3 推理输出异常（nan / 全同值）
 
-**底层原因**：NPU 指令集并非完全稳定。每个 RKNN 版本可能对指令编码做微调。不同版本生成的指令流格式差异无法被旧版 Runtime 正确解析。版本哈希校验是防止错误指令进入 NPU 导致硬件异常的安全措施。
-
-### 4.3 推理 nan 根因
-
-推理结果全为 nan 或相同数值，**95% 以上是归一化重复执行**：
+推理结果全为 nan、全为同一数值或明显错乱，最常见的原因是**归一化重复执行**：
 
 - config 中配置了 `mean_values` 和 `std_values`
 - 板端推理代码又手动做了一遍 `(x - mean) / std`
-- 数据被缩放两次，数值超出 INT8 表示范围（-128~127）
-- 触发饱和截断，后续计算全部溢出
+- 输入被处理两遍，分布偏离校准时的统计范围（机制见 2.3.11）
 
 **排查路径**：检查 config 中的 mean/std 配置 → 检查板端推理代码是否做了归一化 → 确保二选一。

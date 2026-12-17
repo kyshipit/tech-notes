@@ -1,6 +1,8 @@
-**English** | [简体中文](../../ai/AI工程落地相关.md)
+**English** | [简体中文](../../edgeai/AI工程笔记.md)
 
-# AI engineering implementation related
+# AI Concepts, RKNN Quantization, and Agent/Skills Tooling Notes
+
+> Engineering notes covering AI concepts, context/token mechanics, RKNN quantization deployment, Agent/Skills/RTK/DCP tooling, ONNX validation, and development-environment troubleshooting. Not a complete production implementation guide.
 
 # Part 1: Overall Cognitive Framework of AI
 
@@ -111,7 +113,7 @@ Focusing on visual tasks (YOLO, ResNet, MobileNet), the core four-layer structur
 Comparison Dimensions | CNN | Transformer
 --- | --- | ---
 Feel the wild | Partial sliding windows require stacking multiple layers to expand the field of view. | Global receptive field, single layer covers the entire map
-Weight sharing | Supported, small number of parameters | Not supported, large number of parameters
+Weight sharing | Conv kernels shared across spatial positions; few parameters | FFN weights shared across tokens, but attention is fully connected; many parameters
 Computing power consumption | Low | high
 Tensor Distribution | Stablize | Large fluctuations
 Quantitative friendliness | Excellent, compatible with edge NPUs | Poor quality, prone to accuracy loss, requires high calibration standards.
@@ -138,7 +140,7 @@ Converting FP32 floating-point tensors to INT8/INT4 fixed-point integers for inf
 
 ### 2.3.4 RKNN Quantization Calibration Logic
 
-FP32 lossless inference must be performed using a real calibration set to obtain the minimum/maximum values ​​(min/max) of tensors for each layer and channel before valid scale and zero point can be calculated; calibration without real data will cause quantization parameters to fail and model accuracy to collapse.
+Calibration must run FP32 inference with a calibration set close to the real inference distribution to collect per-layer, per-channel min/max and compute scale and zero_point. Random data also passes `build`, but its statistics don't match the real distribution and the quantized model outputs garbage.
 
 ## 2.4 Tensor Memory Layout Format
 
@@ -156,23 +158,23 @@ Adaptation solution: RKNN-Toolkit2 automatically completes the NCHW→NHWC conve
 
 Tensor memory is divided into: attribute configuration memory and actual data buffer memory.
 
-## 2.6 RKNN Runtime C API Standard Lifecycle (Irreversible)
+## 2.6 RKNN Runtime C API Standard Call Flow
 
-The project has a fixed calling process, and all embedded RK deployments follow this uniformly:
+Embedded RK deployments follow the standard main flow below. Specific call counts and parameters depend on the model, platform, and `rknn_query` results:
 
-1. **rknn_init** : Loads the model, initializes the NPU, creates the context, and requests hardware resources.
+1. **rknn_init**: Load the model, initialize the NPU, create the context, and request hardware resources.
+2. **rknn_query (count query)**: Query the number of inputs and outputs using `RKNN_QUERY_IN_OUT_NUM`.
+3. **rknn_query (attribute loop query)**: Based on the counts above, loop over each input/output and call `RKNN_QUERY_INPUT_ATTR` / `RKNN_QUERY_OUTPUT_ATTR` to query detailed attributes such as shape, quantization parameters, and memory format `fmt`.
+4. **Preprocessing**: Prepare input data according to the queried `fmt`. NHWC is common for vision models, but it should not be hard-coded; follow the actual query result.
+5. **rknn_inputs_set**: Bind the preprocessed input data.
+6. **rknn_run**: Dispatch the inference task; the NPU performs forward computation.
+7. **rknn_outputs_get**: Read NPU inference results for post-processing and dequantization.
+8. **Post-processing / dequantization**: Parse, dequantize, and complete business post-processing.
+9. **rknn_outputs_release**: Release the output memory for the current round; call it after each inference round to prevent output memory accumulation.
+10. **rknn_destroy**: Release resources and destroy the context at the end of inference to prevent memory leaks.
 
-2. **rknn_query (first time)** : Queries basic model information, input/output shape, and quantity.
+> Note: `rknn_query` is not fixed at two calls; it is “one count query + N attribute loop queries”. For multiple inference rounds, call `rknn_outputs_get` / `rknn_outputs_release` each round, and call `rknn_destroy` once at the end. `rknn_init` / `rknn_destroy` and `rknn_outputs_get` / `rknn_outputs_release` should be used in pairs.
 
-3. **rknn_query (second time)** : Queries detailed tensor attributes, quantization parameters, and memory format.
-
-4. **rknn_inputs_set** : Binds preprocessed NHWC format input data.
-
-5. **rknn_run** : Distributes inference tasks, and the NPU performs forward computation.
-
-6. **rknn_outputs_get** : Reads NPU inference results for post-processing and dequantization.
-
-7. **rknn_destroy** : Releases resources and destroys the context to prevent memory leaks.
 
 # Part Three: Practical Application of AI Toolchains
 
@@ -180,7 +182,7 @@ The project has a fixed calling process, and all embedded RK deployments follow 
 
 Optimization technology | Core Principles | Should the structure be changed? | Should we retrain? | Core benefits
 --- | --- | --- | --- | ---
-Quantification | FP32→INT8/INT4 precision compression | no | No need for (post-training quantization) | Volume reduced by 75%, speed increased by 3-5 times
+Quantization | FP32→INT8/INT4 precision compression | No | Not required (post-training quantization) | Size about -75%; speedup depends on operators and platform (typically 2-5x on RK3588; generative models like TTS may see almost none — see the MeloTTS notes)
 Pruning | Remove redundant weights/neurons | yes | Optional fine-tuning | Significantly reduce the computational cost of FLOPs
 distillation | Large model teaches small model, transfer ability | yes | Complete training required | The small model approximates the inference performance of the large model.
 

@@ -4,8 +4,7 @@
 
 # 技术笔记
 <p>
-  <a href="#ai">AI</a> ·
-  <a href="#量化部署">量化部署</a> ·
+  <a href="#EDGE AI">EDGE AI</a> ·
   <a href="#Ros2">ROS2</a> ·
   <a href="#嵌入式">嵌入式</a> ·
   <a href="#IoT">IoT</a> ·
@@ -19,24 +18,18 @@
 > 嵌入式、AI、机器人、IoT 等领域的技术笔记，持续更新中。如果对你有所帮助的话，请点个 Star ⭐ 支持一下，谢谢！
 
 
-<a id="ai"></a>
-## AI
-> AI 全链路 | 知识体系 | Agent 架构
+<a id="EDGE AI"></a>
+## EDGE AI
+> AI 认知 | Agent 工程 | 量化部署 | RKNN/ONNX | 工具链
 
-- [AI 知识体系构造：从底层数学到工业级 Agent 的完整技术栈](ai/AI知识体系构造.md)
-- [AI 工程落地：涵盖模型优化、量化部署与 Agent 架构等核心模块](ai/AI工程落地相关.md)
-
-
-<a id="量化部署"></a>
-## 量化部署
-> 模型转换 | 量化部署 | RKNN | ONNX | NPU 推理
-
-- [RKNPU 量化手册：编译器从 ONNX 到 NPU 指令的内部原理与参数配置](deploy/RKNPU模型量化部署原理手册.md)
-- [MeloTTS RKNN 部署踩坑：解决 INT8 量化与动态维度等核心问题](deploy/melotts-rknn量化部署踩坑记录.md)
+- [AI 知识体系概念地图：数学基础、深度学习、LLM 与 Agent 工程](edgeai/AI知识地图.md)
+- [AI 工程笔记：AI 认知、RKNN 量化部署与 Agent/Skills 工具链](edgeai/AI工程笔记.md)
+- [RKNPU 量化手册：从 ONNX 到 NPU 指令的转换原理与量化参数配置](edgeai/RKNPU模型量化部署原理手册.md)
+- [MeloTTS RKNN 部署踩坑：INT8 量化限制、假动态问题与 FP16 回退方案](edgeai/melotts-rknn量化部署踩坑记录.md)
 
 
 <a id="Ros2"></a>
-## ROS2R
+## ROS2
 > ROS2 | WSL2 | 跨机通信 | Fast-DDS
 
 - [ROS2 机器人仿真与导航：涵盖建模、仿真与导航算法的完整实践](ros/ROS2机器人仿真与导航完整工程实践.md)
@@ -97,8 +90,8 @@
 
 - [eai-rk3588：多线程流水线的 RK3588 边缘推理平台](https://github.com/kyshipit/eai-rk3588)
 - [MeloTTS：ONNX 导出与 RK3588 RKNN 部署及 INT8 量化实践](https://github.com/kyshipit/MeloTTS)
-- [mbot-sim：ROS 2 Jazzy 仿真导航验证（已归档）](https://github.com/kyshipit/mbot-sim)
-- [gh-painter：GitHub 可视化热力图贡献脚本生成器](https://github.com/kyshipit/gh-painter)
+- [mbot-sim：ROS2 Jazzy 仿真导航验证（已归档）](https://github.com/kyshipit/mbot-sim)
+- [tabby-ros2: ROS2 阿克曼小车真机联调与 SLAM/Nav2 适配](https://github.com/kyshipit/tabby-ros2)
 
 <p align="right">(<a href="#技术笔记">返回顶部</a>)</p>
 

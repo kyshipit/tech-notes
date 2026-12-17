@@ -1,4 +1,4 @@
-**English** | [简体中文](../../deploy/melotts-rknn量化部署踩坑记录.md)
+**English** | [简体中文](../../edgeai/melotts-rknn量化部署踩坑记录.md)
 
 # MeloTTS RKNN Quantization Troubleshooting Log
 
@@ -484,14 +484,23 @@ Data types should be consistent with ONNX inputs. | Avoid introducing additional
 - `np.random.uniform(-1, 1)` `: The range is bounded and always stable.
 - Quantitative calibration only requires **the approximate distribution range** of the data; the specific values ​​are not important.
 
-### 5.4 Common Quantitative Errors and Troubleshooting
+### 5.4 Common Quantization Errors and Troubleshooting
 
-error message | reason | Solution
-:-- | :-- | :--
-`The input num: 8 not match 7` | The number of calibration data files does not match the actual number of ONNX inputs. | Confirm the actual number of ONNX inputs and adjust the calibration data accordingly.
-`cannot convert float NaN to integer` | Random data generates `NaN` | Replace `randn` with `np.random.uniform(-1, 1)`
-`Unsupport file` | `.npz` format is incompatible | list of `.npy` files to use
-`ElementwiseLogical unsupported` | INT8 and FP32 type conflict | Use FP16 (without `--do_quant` ) to roll back
+| Error / symptom                              | Root cause                                                     | Fix                                                              |
+| :------------------------------------------- | :------------------------------------------------------------- | :--------------------------------------------------------------- |
+| invalid expand shape                         | Expand target shape contains `dim_param`; RKNN constant folding cannot resolve it | Export with `do_constant_folding=True`                           |
+| MatMul dimension mismatch                    | Wrong shape in `dynamic_input`, or a pseudo-dynamic model fed another length | Verify with ORT whether it's truly dynamic (4.3); lock to one length |
+| ScatterND error (Encoder dynamic conversion) | SDP builds shapes with `ScatterND + Slice`; `-1` can't be folded away | Use the static Encoder build                                     |
+| The input num: 8 not match 7                 | Calibration file count ≠ ONNX input count (`ja_bert` present or not) | Print `graph.input` and align the calibration data              |
+| cannot convert float NaN to integer          | NaN in calibration data                                        | Use `np.random.uniform(-1, 1)` instead of `randn`                |
+| Unsupport file                               | `.npz` not supported                                           | Use a list of `.npy` files                                       |
+| ElementwiseLogical unsupported               | INT8 vs FP32 type conflict                                     | Fall back to FP16 (no `--do_quant`)                              |
+| std::out_of_range (index 18446744073709551615) | Dynamic model didn't set real dims; output garbage made a length negative, overflowing to `size_t` | Call `rknn_set_input_shape` before each inference (6.3)          |
+
+Command to confirm the actual ONNX input count:
+```
+python -c "import onnx; m=onnx.load('model.onnx'); print([i.name for i in m.graph.input])"
+```
 
 ### 5.5 Encoder INT8 quantization failed: Less operator type conflict
 
@@ -587,17 +596,7 @@ Only change `dim_param` | Surface modification | ❌ Invalid (internal still sta
 - **Alternative solution** : INT8 quantization (reduced size, but audio quality degraded for TTS tasks)
 - **Not recommended** : Continuing to attempt dynamic shapes (the model's internal structure is fixed and cannot achieve true dynamics).
 
-### 7.3 Facts Confirmed for This Project
-
-fact | illustrate
-:-- | :--
-FP16 Decoder Available | The audio quality is clear, and the reasoning time is approximately 1.8–2.2 seconds, regardless of the text length.
-INT8 Decoder is available | There is sound but there is background noise, and the reasoning time has not improved significantly.
-Encoder INT8 quantization failed. | `Less` operator INT8/FP32 type conflict, unresolved.
-Dynamic shape invalid | The tracing mechanism is embedded during ONNX export; `dynamic_axes` is merely a metadata marker.
-Calibration data | Must be derived from real reasoning; random number calibration is invalid.
-
-### 7.4 Conclusion
+**Conclusion**
 
 If MeloTTS must be used: accept the current latency (1.8–2.2s) and optimize the user experience through engineering techniques such as preloading, caching, and post-processing playback.
 
@@ -622,36 +621,17 @@ How it works during reasoning:
 
 Inference time is independent of text length and is fixed at 1.8–2.2 seconds. This is determined by the architecture and cannot be solved by conversion.
 
-Quantitative results:
+**FP16 vs INT8 comparison**
 
-Model | Quantification results | illustrate
+Component | FP16 (used in this project) | INT8
 :-- | :-- | :--
-Encoder INT8 | ❌ Failure | `Less` operator INT8/FP32 type conflict, unresolved.
-Decoder INT8 | ✅ Volume compression successful | Compressing from 129MB to 67MB resulted in sound but with significant background noise, and no noticeable improvement in inference time.
+Encoder | ✅ Converted, normal audio quality | ❌ Failed: `Less` operator INT8/FP32 type conflict
+Decoder | ✅ Converted, clear audio quality | ✅ Size 129MB → 67MB, audible but noisy; no noticeable speedup; not recommended for production
 
-Completion status:
+INT8 only buys a smaller decoder; neither quality nor speed improves, so the production build uses FP16 for both.
 
-Components | state
-:-- | :--
-Encoder → RKNN (FP16) | ✅ Conversion successful, sound quality normal
-Decoder → RKNN (FP16) | ✅ Conversion successful, clear sound quality
-Decoder → RKNN (INT8) | ✅ Conversion successful, sound is present but with heavy static.
-Encoder → RKNN (INT8) | ❌ Quantization failed, `Less` operator type conflict
 
-> This project utilizes the FP16 complete solution. While the INT8 Decoder offers a size advantage, its audio quality is significantly reduced, and its inference time is not noticeably improved; therefore, it is not recommended for production use.
-
-### 8.2 Quick Reference for Common Errors
-
-error message | root cause
-:-- | :--
-invalid expand shape | The target shape for the Expand operation includes dim_param
-MatMul dimension mismatch | A shape configuration error exists in dynamic_input.
-The input number does not match. | The number of calibration data files is incorrect (8 vs 7).
-cannot convert float NaN | NaN appeared in the calibration data.
-ElementwiseLogical unsupported | INT8 and FP32 type conflict
-std::out_of_range(18446744073709551615) | The dynamic model does not have a defined true dimension, and negative numbers overflow into an excessively large size_t.
-
-### 8.3 Core Understanding
+### 8.2 Core Understanding
 
 1. MeloTTS is a sound quality-first model, not a speed-first model. An inference time of 1.8–2.2 seconds is the norm due to its architecture.
 2. The main value of quantization (INT8) is to reduce file size (129MB → 67MB), with limited improvement in inference time.
@@ -659,10 +639,10 @@ std::out_of_range(18446744073709551615) | The dynamic model does not have a defi
 4. `torch.jit.trace` is the root of pseudo-dynamics because it fixes all shape-related values.
 5. The root cause of the Less operator error is that the activation value inside the model after quantization is INT8, while the constant nodes in the graph (which are fixed by the sdp_ratio parameter) remain FP32. The NPU does not support mixed operations of INT8 and FP32, which causes the Less operator to be unable to be executed on the NPU.
 6. The most effective optimization path is post-processing trimming + streaming playback – zero model changes, significantly improving perceived latency.
-7. Don't obsess over low latency with non-autoregressive architectures—the wrong choice is more fatal than a technical problem. If a latency of &lt;500ms is required, evaluate autoregressive TTS such as FastSpeech2.
+7. If the latency target is strict (&lt;500ms), evaluate TTS architectures first — MeloTTS (VITS) is not designed for low latency, and non-autoregressive models such as FastSpeech2 also synthesize whole sentences and may not meet &lt;500ms. A wrong architecture choice is more damaging than any technical tweak.
 8. FP16 is a safe alternative to INT8: it does not require calibration data, does not cause type conflicts, and is stable and usable.
 
-### 8.4 Key Documents and Tools
+### 8.3 Key Documents and Tools
 
 Files/Tools | illustrate
 :-- | :--
@@ -674,24 +654,7 @@ encoder-ZH_MIX_EN.onnx | Dynamic ONNX model (8 inputs, including ja_bert)
 decoder-ZH_MIX_EN.onnx | Dynamic ONNX model (6 inputs)
 decoder-ZH_MIX_EN.rknn | Successfully converted dynamic RKNN model
 
-**The main pitfalls I encountered:**
-
-pit | nature
-:-- | :--
-Changes in the number of `ja_bert` inputs | This depends on whether the Japanese module was effectively used in the calculation during ONNX export; the actual exported ONNX input list should be used as the reference. The number of calibration data files must match this.
-`Expand` error | The target shape contains a dynamic placeholder `dim_param` , and RKNN constant folding cannot determine the specific shape. Enabling `do_constant_folding=True` will fold it into a specific value.
-`ScatterND` error | The Encoder's internal SDP module uses `ScatterND + Slice` to construct shapes, but `-1` cannot be eliminated by the RKNN constant folding, causing dynamic transformation failure. Therefore, the Encoder ultimately adopts a static solution.
-Multi-length Decoder Failure | RKNN's dynamic shape is a "preset menu" mode. Multiple length presets cause shape inference errors. Locking a single length `seq_lens=256` solves the problem.
-Calibration data `NaN` | `np.random.randn()` may produce extreme values ​​or `NaN` ; instead, use `np.random.uniform(-1, 1)` .
-Quantization `input num` does not match | The number of calibration data files does not match the actual number of ONNX inputs.
-
-The command to confirm the actual number of ONNX inputs is as follows:
-
-```
-python -c "import onnx; m=onnx.load('model.onnx'); print([i.name for i in m.graph.input])"
-```
-
-### 8.5 Transferable General Skills🟢
+### 8.4 Transferable General Skills🟢
 
 #### ONNX Export General Skills
 
@@ -714,7 +677,7 @@ dynamic_axes | This declares which dimensions are dynamic. Key takeaway: This is
 
 - **Key takeaway** : RKNN does not support completely free dynamic dimensions; all possible shape combinations must be listed during transformation using `dynamic_input` .
 - **General recommendation** : First verify feasibility with a certain length, then gradually expand it.
-- **`optimization_level`** : Values ​​range from 0 to 3. Setting it to 0 disables optimization, eliminates interference, and is suitable for debugging. First set it to 0 to confirm the model can be converted, then gradually increase it.
+- **`optimization_level`** : RKNN-Toolkit2 accepts 1–3 (there is no 0). Start at 1 (most conservative) to confirm conversion works, then raise it toward the default 3.
 - **General rule for `op_target`** : The key must be the output tensor name, not the operator type name. Specify the required name using `onnx.load()` and printing node information.
 
 #### INT8 Quantitative General Skills
@@ -768,7 +731,7 @@ python -c "import onnx; m=onnx.load('model.onnx'); [print(n.name) for n in m.gra
    └── 必要时放弃 INT8，使用 FP16
 ```
 
-### 8.6 MeloTTS-specific knowledge (non-transferable)
+### 8.5 MeloTTS-specific knowledge (non-transferable)
 
 The following knowledge **applies only to this MeloTTS project** and is not universal:
 
@@ -782,7 +745,7 @@ The decoder loop has a fixed number of levels (4). | The VITS architecture uses 
 The output length is fixed `[1,1,262144]` | During ONNX export, the tracing mechanism fixes `y_lengths` as a constant `2 * x_length` (512), corresponding to an audio length of `512 * 512 = 262144` `dynamic_axes` is merely metadata and cannot alter the fixed computation graph.
 `MeCab` + `unidic` dependency | MeloTTS multilingual support requires a Japanese word segmenter and dictionary, which can be solved `pip install unidic-lite` . This is not a model design issue.
 
-### 8.7 Key Terms
+### 8.6 Key Terms
 
 the term | explain
 :-- | :--
@@ -805,5 +768,6 @@ the term | explain
 
 ### Repository Link
 
-- MeloTTS: https://github.com/kyshipit/MeloTTS
-- [MeloTTS RKNN Quantization Deployment Troubleshooting Log](https://github.com/kyshipit/tech-notes/blob/main/deploy/melotts-rknn%E9%87%8F%E5%8C%96%E9%83%A8%E7%BD%B2%E8%B8%A9%E5%9D%91%E8%AE%B0%E5%BD%95.md) : https://github.com/kyshipit/tech-notes
+- MeloTTS：https://github.com/kyshipit/MeloTTS
+- tech‑notes：https://github.com/kyshipit/tech-notes
+- [MeloTTS RKNN Quantization Deployment Troubleshooting Log](https://github.com/kyshipit/tech-notes/blob/main/en/edgeai/MeloTTS-RKNN-Quantization-Deployment-Pitfalls.md)

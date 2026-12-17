@@ -1,4 +1,4 @@
-**简体中文** | [English](../en/deploy/MeloTTS-RKNN-Quantization-Deployment-Pitfalls.md)
+**简体中文** | [English](../en/edgeai/MeloTTS-RKNN-Quantization-Deployment-Pitfalls.md)
 
 # MeloTTS RKNN 量化部署踩坑记录
 
@@ -440,9 +440,7 @@ RKNN 的 PTQ（训练后量化，Post-Training Quantization）在 `do_quantizati
 
 ### 5.2 量化参数
 
-python
-
-```
+```python
 ret = rknn.build(
     do_quantization=True,   # 开启 INT8 量化
     dataset='dataset.txt'   # 校准数据集索引文件——必须提供！
@@ -481,12 +479,21 @@ dataset.txt 的内容格式，使用 .npy 文件
 
 ### 5.4 量化常见错误及排查
 
-| 错误信息                              | 原因                                       | 解决方案                                   |
-| :------------------------------------ | :----------------------------------------- | :----------------------------------------- |
-| `The input num: 8 not match 7`        | 校准数据文件数量与 ONNX 实际输入数量不一致 | 确认 ONNX 实际输入数量，校准数据同步调整   |
-| `cannot convert float NaN to integer` | 随机数据产生 `NaN`                         | 用 `np.random.uniform(-1, 1)` 替代 `randn` |
-| `Unsupport file`                      | `.npz` 格式不兼容                          | 改用 `.npy` 文件列表                       |
-| `ElementwiseLogical unsupported`      | INT8 与 FP32 类型冲突                      | 使用 FP16（不加 `--do_quant`）回退         |
+| 错误信息 / 现象                           | 根本原因                                                       | 解决                                                         |
+| :---------------------------------------- | :------------------------------------------------------------- | :----------------------------------------------------------- |
+| invalid expand shape                      | Expand 目标形状含 `dim_param` 占位符，RKNN 常量折叠无法确定具体形状 | 导出时开启 `do_constant_folding=True`                        |
+| MatMul dimension mismatch                 | `dynamic_input` 中某个形状配置错误，或假动态模型被喂了其他长度 | 用 ORT 验证是否真动态（见 4.3）；锁定单长度                  |
+| ScatterND 报错（Encoder 动态转换失败）    | SDP 模块用 `ScatterND + Slice` 构造形状，`-1` 无法被常量折叠消除 | Encoder 改用静态方案                                         |
+| The input num: 8 not match 7              | 校准数据文件数量与 ONNX 实际输入数量不一致（`ja_bert` 是否存在） | 打印 `graph.input` 确认后调整校准数据                        |
+| cannot convert float NaN to integer       | 校准数据里出现了 NaN                                           | 用 `np.random.uniform(-1, 1)` 代替 `randn`                   |
+| Unsupport file                            | `.npz` 格式不兼容                                              | 改用 `.npy` 文件列表                                         |
+| ElementwiseLogical unsupported            | INT8 与 FP32 类型冲突                                          | 改用 FP16（不加 `--do_quant`）                               |
+| std::out_of_range（下标 18446744073709551615） | 动态模型未设置真实维度，输出错乱导致长度为负，转 `size_t` 溢出 | 每次推理前调用 `rknn_set_input_shape` 设置真实维度（见 6.3） |
+
+确认 ONNX 实际输入数量的命令：
+```
+python -c "import onnx; m=onnx.load('model.onnx'); print([i.name for i in m.graph.input])"
+```
 
 
 ### 5.5 Encoder 的 INT8 量化失败：Less 算子类型冲突
@@ -583,17 +590,7 @@ Encoder 的关键区别在于：`sdp_ratio` 是用户传入的外部标量，量
 - **备选方案**：INT8 量化（体积减小，但 TTS 任务音质下降）
 - **不推荐**：继续尝试动态 shape（模型内部已固化，无法实现真动态）
 
-### 7.3 本项目已确认的事实
-
-| 事实                  | 说明                                                         |
-| :-------------------- | :----------------------------------------------------------- |
-| FP16 Decoder 可用     | 音质清晰，推理时间约 1.8–2.2s，与文本长度无关                |
-| INT8 Decoder 可用     | 有声音但存在杂音，推理时间无明显改善                         |
-| Encoder INT8 量化失败 | `Less` 算子 INT8/FP32 类型冲突，无法解决                     |
-| 动态 shape 无效       | ONNX 导出时 Tracing 机制已固化，`dynamic_axes` 仅为元数据标记 |
-| 校准数据              | 必须来自真实推理，随机数校准无效                             |
-
-### 7.4 结论
+**结论**
 
 若必须使用 MeloTTS：接受当前延迟（1.8–2.2s），通过预加载、缓存、后处理播放等工程手段优化用户体验。
 
@@ -616,33 +613,16 @@ Encoder 的关键区别在于：`sdp_ratio` 是用户传入的外部标量，量
 
 推理时间与文本长度无关，固定为 1.8–2.2 秒。这是架构决定的，不是转换能解决的。
 
-量化结果：
-| 模型         | 量化结果       | 说明                                                     |
-| :----------- | :------------- | :------------------------------------------------------- |
-| Encoder INT8 | ❌ 失败         | `Less` 算子 INT8/FP32 类型冲突，无法解决                 |
-| Decoder INT8 | ✅ 体积压缩成功 | 从 129MB 压缩至 67MB，有声音但杂音重，推理时间无明显改善 |
+**FP16 与 INT8 方案对照**
+| 组件   | FP16（本项目使用）           | INT8                                                         |
+| :----- | :--------------------------- | :----------------------------------------------------------- |
+| Encoder | ✅ 转换成功，音质正常        | ❌ 失败：`Less` 算子 INT8/FP32 类型冲突                      |
+| Decoder | ✅ 转换成功，音质清晰        | ✅ 体积 129MB → 67MB，有声音但杂音重，推理时间无明显改善，不作生产推荐 |
 
-完成状态：
-| 组件                   | 状态                            |
-| :--------------------- | :------------------------------ |
-| Encoder → RKNN（FP16） | ✅ 转换成功，音质正常            |
-| Decoder → RKNN（FP16） | ✅ 转换成功，音质清晰            |
-| Decoder → RKNN（INT8） | ✅ 转换成功，有声音但杂音重      |
-| Encoder → RKNN（INT8） | ❌ 量化失败，`Less` 算子类型冲突 |
-> 本项目建设使用 FP16 全套方案。 INT8 Decoder 虽有体积优势，但音质下降明显，且推理时间无明显改善，不作为生产推荐。
+INT8 方案的价值仅在 Decoder 的体积压缩；音质和速度都没有收益，因此生产使用 FP16 全套。
 
-### 8.2 常见错误速查
 
-| 错误信息                                  | 根本原因                                      |
-| :---------------------------------------- | :-------------------------------------------- |
-| invalid expand shape                      | Expand 操作的目标形状包含 dim_param           |
-| MatMul dimension mismatch                 | dynamic_input 中某个形状配置错误              |
-| The input num not match                   | 校准数据的文件数量不对（8 vs 7）              |
-| cannot convert float NaN                  | 校准数据里出现了 NaN                          |
-| ElementwiseLogical unsupported            | INT8 与 FP32 类型冲突                         |
-| std::out_of_range（18446744073709551615） | 动态模型未设置真实维度，负数溢出为超大 size_t |
-
-### 8.3 核心认知
+### 8.2 核心认知
 
 1. MeloTTS 是音质优先模型，不是速度优先。1.8–2.2 秒的推理时间是架构决定的常态。
 2. 量化（INT8）的主要价值是压缩体积（129MB→67MB），对推理时间提升有限。
@@ -650,10 +630,10 @@ Encoder 的关键区别在于：`sdp_ratio` 是用户传入的外部标量，量
 4. `torch.jit.trace` 是假动态的根源，因它固化所有 shape 相关值。
 5. Less 算子报错的根本原因是：量化后模型内部的激活值为 INT8，而图内常量节点（由 sdp_ratio 参数固化而来）保持 FP32，NPU 不支持 INT8 与 FP32 的混合运算，导致 Less 算子无法在 NPU 上执行。
 6. 最有效的优化路径是后处理裁剪 + 流式播放——零模型改动，大幅改善感知延迟。
-7. 不要与非自回归架构死磕低延迟——选型错误比技术问题更致命。如果需 <500ms 延迟，应评估 FastSpeech2 等自回归 TTS。
+7. 如果延迟要求很苛刻（<500ms），要先做 TTS 选型评估——MeloTTS（VITS 架构）本身就不是低延迟设计；FastSpeech2 等**非自回归** TTS 同样属于整句合成，未必满足 <500ms，选型错误比技术问题更致命。
 8. FP16 是 INT8 的安全替代方案：不需要校准数据，不会出现类型冲突，稳定可用。
 
-### 8.4 关键文件与工具
+### 8.3 关键文件与工具
 
 | 文件/工具                    | 说明                                                       |
 | :--------------------------- | :--------------------------------------------------------- |
@@ -665,23 +645,7 @@ Encoder 的关键区别在于：`sdp_ratio` 是用户传入的外部标量，量
 | decoder-ZH_MIX_EN.onnx       | 动态 ONNX 模型（6 个输入）                                 |
 | decoder-ZH_MIX_EN.rknn       | 成功转换的动态 RKNN 模型                                   |
 
-**遇到过的主要坑：**
-
-| 坑                      | 本质                                                         |
-| :---------------------- | :----------------------------------------------------------- |
-| `ja_bert` 输入数量变化  | 取决于 ONNX 导出时日语模块是否有效参与计算，以实际导出的 ONNX 输入列表为准。校准数据文件数量须与之匹配 |
-| `Expand` 报错           | 目标形状含 `dim_param` 动态占位符，RKNN 常量折叠无法确定具体形状。开启 `do_constant_folding=True` 可将其折叠为具体值 |
-| `ScatterND` 报错        | Encoder 内部 SDP 模块用 `ScatterND + Slice` 构造形状，其中 `-1` 无法被 RKNN 常量折叠消除，导致动态转换失败，Encoder 最终采用静态方案 |
-| 多长度 Decoder 失败     | RKNN 动态 shape 是“预设菜单”模式，多长度预设导致形状推断出错，锁定单长度 `seq_lens=256` 解决 |
-| 校准数据 `NaN`          | `np.random.randn()` 可能产生极端值或 `NaN`，改用 `np.random.uniform(-1, 1)` 替代 |
-| 量化 `input num` 不匹配 | 校准数据文件数量与 ONNX 实际输入数量不一致                   |
-
-确认 ONNX 实际输入数量的命令如下：
-```
-python -c "import onnx; m=onnx.load('model.onnx'); print([i.name for i in m.graph.input])"
-```
-
-### 8.5 可迁移通用技能 🟢
+### 8.4 可迁移通用技能 🟢
 
 #### ONNX 导出通用技能
 
@@ -704,7 +668,7 @@ python -c "import onnx; m=onnx.load('model.onnx'); print([i.name for i in m.grap
 
 - **核心认知**：RKNN 不支持完全自由的动态维度，必须在转换时通过 `dynamic_input` 列出所有可能用到的形状组合。
 - **通用建议**：先用一个长度验证可行性，再逐步扩展。
-- **optimization_level**：取值范围 0–3。设 0 关闭优化，排除干扰，适合调试。先设 0 确认模型能转，再逐步提高。
+- **optimization_level**：RKNN-Toolkit2 取值范围 1–3（没有 0）。排查转换问题时先设 1（最保守）确认模型能转，再逐步提高到默认的 3。
 - **op_target 通用规则**：键必须是输出 tensor 名，不是算子类型名。需要什么名称，用 `onnx.load()` + 打印节点信息确认。
 
 #### INT8 量化通用技能
@@ -758,14 +722,14 @@ python -c "import onnx; m=onnx.load('model.onnx'); [print(n.name) for n in m.gra
    └── 必要时放弃 INT8，使用 FP16
 ```
 
-### 8.6 MeloTTS 特有知识（不可迁移）
+### 8.5 MeloTTS 特有知识（不可迁移）
 
 以下知识**仅适用于本 MeloTTS 项目**，不通用：
 
 | 知识                               | 说明                                                         |
 | :--------------------------------- | :----------------------------------------------------------- |
 | `y_lengths = 2 * x_length` 硬编码  | 硬编码的默认值。若改为动态计算（如 `torch.sum(w_ceil)`），ONNX 导出会引入 `ScatterND` 等不易被 RKNN 转换的算子，转换失败风险较高 |
-| `ja_bert` 输入数量变化             | `ja_bert` 是否出现在 ONNX 输入中，以实际导出的 ONNX 为准，校准数据文件数量须与之匹配 |
+| `ja_bert` 输入数量变化             | 是否出现在 ONNX 输入中取决于日语模块是否参与计算，以实际导出的 ONNX 为准（见 2.3），校准数据文件数量须与之匹配 |
 | `mmontol/MeloTTS` 仓库             | 社区修改版，在官方仓库基础上增加了 ONNX 导出功能，非官方仓库 |
 | `Less` 算子与 `sdp_ratio` 类型冲突 | INT8 量化时外部输入 `sdp_ratio` 强制转为 INT8，而阈值常量（如 0.2）为图内 FP32 常量，NPU 不支持混合类型逻辑比较。非模型设计缺陷，是 RKNN PTQ 量化规则的固有限制 |
 | Decoder 循环次数固定 4 层          | VITS 架构的流式生成设计，`n_flows` 固定为 4 层。可通过修改源码减少层数，但音质会明显下降且 RKNN 转换成功率不确定 |
@@ -773,7 +737,7 @@ python -c "import onnx; m=onnx.load('model.onnx'); [print(n.name) for n in m.gra
 | `MeCab` + `unidic` 依赖            | MeloTTS 多语言支持需要日语分词器和词典，`pip install unidic-lite` 可解决，非模型设计问题 |
 
 
-### 8.7 关键术语
+### 8.6 关键术语
 
 | 术语                | 解释                                                         |
 | :------------------ | :----------------------------------------------------------- |
@@ -785,7 +749,7 @@ python -c "import onnx; m=onnx.load('model.onnx'); [print(n.name) for n in m.gra
 | **常量折叠**        | 图优化技术，静态计算仅依赖于常量初始化表达式的图的部分，在编译时提前算出结果，消除运行时计算的需要。例如 `y_lengths = 2 * x_length`，若 `x_length` 是常量 256，则 `y_lengths` 被折叠为常量 512 |
 | **`onnxsim`**       | ONNX 模型简化工具，通过常量折叠、冗余节点消除、算子融合等方式优化 ONNX 模型，可能将 `dim_param` 固化为 `dim_value` |
 | **`dynamic_input`** | RKNN 转换时的参数，用于配置模型支持动态形状输入。RKNN 需要在转换时列出所有可能用到的形状组合（预设菜单模式），NPU 为每种组合生成优化指令，推理时从预设中选择 |
-| **INT8 量化**       | 将模型权重和激活从 FP32 映射到 INT8，体积可缩小至 FP32 的 1/4（减少 75%），推理速度提升 3-5 倍，精度损失可控 |
+| **INT8 量化**       | 将模型权重和激活从 FP32 映射到 INT8，体积约缩小到 FP32 的 1/4（减少 75%）；推理提速取决于算子和平台，在本项目的 Decoder 上无明显提升，精度损失是否可接受需实测 |
 | **FP16 量化**       | 将模型从 FP32 转换为 FP16（半精度浮点数），体积减小约 50%，精度损失几乎可忽略 |
 | **校准数据**        | INT8 量化时用于统计模型各层激活值分布的数据集，量化工具据此计算 scale（缩放因子）和 zero_point（零点），决定 FP32 到 INT8 的映射方式。校准数据必须来自真实推理场景，随机数校准可通过 build 但模型输出异常 |
 | **`dataset.txt`**   | RKNN 量化时校准数据的索引文件，每行一个完整样本，包含该样本所有输入张量的 `.npy` 文件路径。文件数量必须与 ONNX 模型输入数量一致，顺序必须与 `graph.input` 顺序一致 |
@@ -798,4 +762,5 @@ python -c "import onnx; m=onnx.load('model.onnx'); [print(n.name) for n in m.gra
 ### 仓库链接
 
 - MeloTTS：https://github.com/kyshipit/MeloTTS
-- [MeloTTS RKNN 量化部署踩坑记录](https://github.com/kyshipit/tech-notes/blob/main/deploy/melotts-rknn量化部署踩坑记录.md)：https://github.com/kyshipit/tech-notes
+- tech‑notes：https://github.com/kyshipit/tech-notes
+- [MeloTTS RKNN 量化部署踩坑记录](https://github.com/kyshipit/tech-notes/blob/main/edgeai/melotts-rknn量化部署踩坑记录.md)

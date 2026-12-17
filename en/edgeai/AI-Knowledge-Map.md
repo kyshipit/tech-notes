@@ -1,6 +1,8 @@
-**English** | [简体中文](../../ai/AI知识体系构造.md)
+**English** | [简体中文](../../edgeai/AI知识地图.md)
 
-# AI Knowledge System Construction
+# AI Knowledge Map: Math Foundations, Deep Learning, LLMs, and Agent Engineering
+
+> Conceptual notes and a learning map covering math foundations, machine learning, deep learning, LLMs, Agents, engineering, and safety/ethics, with common misconceptions. Not a complete technology stack or production implementation guide.
 
 ## Overview
 
@@ -15,6 +17,8 @@ The ultimate goal of the entire AI field is to build industrial-grade intelligen
 🧠 Core understanding: The Large Model (LLM) is merely the "brain" of the agent, not the agent itself. Agent = Brain + Memory + Planning + Tools + Skills.
 
 ### End-to-End Module Division of Labor Summary Table
+
+> This table is the at-a-glance view of each module's responsibilities. Details, engineering mappings and caveats live in Chapter 5 (brain/memory/planning/tools/Skills), 4.2.2 (RAG), 6.1/6.2 (model/Agent engineering) and 3.5.2 (bio-inspired algorithms); they are not repeated below.
 
 Module | Core Responsibilities | Boundary crossing behaviors to be avoided | Core tools/standards | Project Mapping
 :-- | :-- | :-- | :-- | :--
@@ -86,7 +90,7 @@ category | tool | use
 Deep learning framework | PyTorch, TensorFlow, JAX | Model definition, training and inference
 Machine learning tools | Scikit-learn | Traditional machine learning algorithms
 Large model tools | LangChain, LlamaIndex, LangGraph | Agent development, RAG retrieval, planning and orchestration
-Optimization tools | Optuna | Automatic hyperparameter optimization (built-in GA, PSO, etc.)
+Optimization tools | Optuna | Automatic hyperparameter optimization (built-in TPE/CMA-ES/NSGA-II samplers; GA/PSO can be plugged in)
 Model conversion | ONNX | Cross-frame model exchange format
 Inference Engine | ONNX Runtime, TensorRT, RKNN | General purpose/NVIDIA GPU/Rockchip NPU inference acceleration
 
@@ -132,7 +136,7 @@ Core concepts:
 - Strategy: The agent's behavior function, which determines what action to take given a state.
 - Reward: Feedback signals from the environment to the agent's actions
 
-Representative algorithms include Q-learning (value function method), DQN (value function + deep learning), and PPO (policy gradient method). These three belong to the three major mainstream approaches in reinforcement learning—Q-learning (value function), DQN (value function + deep learning), and PPO (policy gradient + trust domain)—each suitable for different scenarios.
+Representative algorithms include Q-learning (value-function method), DQN (value function + deep learning), and PPO (policy-gradient method, which approximates TRPO's trust-region constraint through clipping). They belong to different RL routes and suit different scenarios.
 
 Deep learning can be applied in the following ways: game theory (AlphaGo, which incorporates supervised learning and reinforcement learning), robot motion planning, and RLHF (large model alignment technique).
 
@@ -326,7 +330,7 @@ Core components:
 
 - Transformers: A unified loading interface (AutoModel) that supports automatic routing across the entire architecture.
 - tokenizers / sentencepiece: tokenization and encoding
-- safetensors: A secure weighted serialization format (completely replacing .ckpt and .bin).
+- safetensors: A safe weight serialization format (the recommended format in the Hugging Face ecosystem; it has largely replaced .ckpt and .bin, though other ecosystems still use their own formats).
 - Peft: Efficient fine-tuning of parameters such as LoRA and QA-LoRA
 - trl: RLHF training based on reinforcement learning (PPO, DPO)
 - datasets / evaluate: Dataset loading and standard evaluation metrics
@@ -509,13 +513,11 @@ Project mapping: MCP protocol (standard tool integration method), custom hardwar
 
 #### 5.1.5 Skills
 
-Core Responsibilities: Providing professional workflows, best practices, and error handling templates.
+Core responsibility: domain workflows, best practices, and error-handling templates.
 
-Detailed Explanation of the Principle: Encapsulate domain-specific expertise and workflows into standardized skill packages, enabling agents to perform specialized tasks without needing to relearn.
+Engineering mapping: SKILL.md files.
 
-Project mapping: SKILL.md file
-
-⚠️ Important Notes: Skills do not schedule tasks across tasks or make global decisions beyond their authority.
+For details on progressive disclosure, folder structure and how Skills differ from tools, see 5.3.
 
 Example of five components working together: The user says, "Please check if this sensor is working properly." The brain determines the intention → plans the disassembly steps (initialization → reading → verification → reporting) → calls the tool to perform GPIO reading → rolls back and retry if it fails → stores the result in memory → the brain generates the final report.
 

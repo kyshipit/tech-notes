@@ -4,8 +4,7 @@
 
 # Technical Notes
 <p>
-  <a href="#ai">AI</a> ·
-  <a href="#quantization">Quantization</a> ·
+  <a href="#EDGE AI">EDGE AI</a> ·
   <a href="#ros2">ROS2</a> ·
   <a href="#embedded">Embedded</a> ·
   <a href="#iot">IoT</a> ·
@@ -19,20 +18,14 @@
 > Technical notes covering embedded systems, AI, robotics, IoT and other related fields, continuously updated. If you find this useful, please give it a Star ⭐, thanks!
 
 
-<a id="ai"></a>
-## AI
-> AI End-to-End | Knowledge System | Agent Architecture
+<a id="EDGE AI"></a>
+## EDGE AI
+> AI Concepts | Agent Engineering | Quantization Deployment | RKNN/ONNX | Tooling
 
-- [AI Knowledge System Construction: From Mathematics to Industrial-grade Agents](en/ai/AI-Knowledge-System-Construction.md)
-- [AI Engineering Implementation: Model Optimization, Quantization & Agent Architecture](en/ai/AI-Engineering-Implementation.md)
-
-
-<a id="quantization"></a>
-## Quantization
-> Model Conversion | Quantization Deployment | RKNN | ONNX | NPU Inference
-
-- [RKNPU Quantization Manual: Compiler Internals from ONNX to NPU Instructions](en/deploy/RKNPU-Model-Quantization-Deployment-Principles.md)
-- [MeloTTS RKNN Deployment Pitfalls: Resolving INT8 Quantization & Dynamic Dimensions](en/deploy/MeloTTS-RKNN-Quantization-Deployment-Pitfalls.md)
+- [AI Knowledge Map: Math Foundations, Deep Learning, LLMs, and Agent Engineering](en/edgeai/AI-Knowledge-Map.md)
+- [AI Engineering Notes: AI Concepts, RKNN Quantization, and Agent/Skills Tooling](en/edgeai/AI-Engineering-Notes.md)
+- [RKNPU Quantization Manual: Compiler Internals from ONNX to NPU Instructions](en/edgeai/RKNPU-Model-Quantization-Deployment-Principles.md)
+- [MeloTTS RKNN Deployment Pitfalls: INT8 Quantization Limits, Pseudo-Dynamic Shapes & FP16 Fallback](en/edgeai/MeloTTS-RKNN-Quantization-Deployment-Pitfalls.md)
 
 
 <a id="ros2"></a>
@@ -98,8 +91,8 @@
 
 - [eai-rk3588: Edge Inference Platform with Multi-threaded Pipeline](https://github.com/kyshipit/eai-rk3588)
 - [MeloTTS: ONNX Export & RKNN Deployment on RK3588](https://github.com/kyshipit/MeloTTS)
-- [mbot-sim: ROS 2 Jazzy simulation navigation verification (archived)](https://github.com/kyshipit/mbot-sim)
-- [gh-painter: GitHub heatmap visualizer and script generator](https://github.com/kyshipit/gh-painter)
+- [mbot-sim: ROS2 Jazzy simulation navigation verification (archived)](https://github.com/kyshipit/mbot-sim)
+- [tabby-ros2: ROS2 Ackermann robot hardware integration and SLAM/Nav2 adaptation](https://github.com/kyshipit/tabby-ros2)
 
 <p align="right">(<a href="#technical-notes">Back to top</a>)</p>
 
